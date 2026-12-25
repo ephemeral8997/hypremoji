@@ -11,3 +11,5 @@ indexmap = { version = "2.0.0", features = ["serde"] }
 dirs = "6.0.0"
 chrono = "0.4.41"
 clap = {version = "4.5.50" , features = ["derive"] }
+include_dir = "0.7"
+tempfile = "3.10"

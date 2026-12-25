@@ -34,7 +34,11 @@ pub fn write_both_configs(
         return Err("No config files found (conf nor lua)".into());
     }
 
-    write_lua(expr, size_x, size_y)?;
+    if lua_exists {
+        write_lua(expr, size_x, size_y)?;
+    } else {
+        println!("Skipping hypremoji.lua (not found)");
+    }
 
     if conf_exists {
         write_conf(expr, size_x, size_y)?;

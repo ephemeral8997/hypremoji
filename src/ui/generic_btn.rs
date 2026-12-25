@@ -1,8 +1,6 @@
 use gtk::prelude::{ButtonExt, WidgetExt};
 use gtk::{Button, IconTheme};
 
-use crate::utils::get_assets_base_path;
-
 pub enum IconName {
     AiFillPushpin,
     MouseUp,
@@ -40,11 +38,11 @@ pub fn create_generic_btn(icon_name: IconName, css_class: &str) -> gtk::Button {
 }
 
 pub fn register_custom_icons() -> Result<(), Box<dyn std::error::Error>> {
-    let icon_theme = IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
-    let assets_path = get_assets_base_path()?;
-    let icons_path = assets_path.join("icons");
+    let display = gtk::gdk::Display::default().ok_or("No default display found")?;
+    let icon_theme = IconTheme::for_display(&display);
     
-    icon_theme.add_search_path(icons_path.to_str().unwrap());
+    let icons_path = crate::utils::embedded_assets::extract_embedded_icons()?;
+    icon_theme.add_search_path(&icons_path);
     
     Ok(())
 }

@@ -1,11 +1,11 @@
-use std::{collections::HashMap, fs};
+use std::collections::HashMap;
 
 use serde::Deserialize;
 
 use crate::category::Category;
 use indexmap::IndexMap;
 
-use super::{get_assets_base_path, load_recents};
+use super::{embedded_assets::get_embedded_asset_str, load_recents};
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct EmojiDetail {
@@ -32,11 +32,8 @@ pub struct EmojisListJsonRoot {
 
 pub fn load_emoji_for_category(
 ) -> Result<(HashMap<Category, Vec<String>>, Category), Box<dyn std::error::Error>> {
-    let assets_base_path = get_assets_base_path()?;
-    let json_path = assets_base_path.join("categories.min.json");
-    let raw = fs::read_to_string(&json_path).map_err(|e| Box::new(e))?;
-
-    let root: EmojisByCategoryJsonRoot = serde_json::from_str(&raw).map_err(|e| Box::new(e))?;
+    let raw = get_embedded_asset_str("categories.min.json")?;
+    let root: EmojisByCategoryJsonRoot = serde_json::from_str(raw)?;
 
     let mut categorized_emojis: HashMap<Category, Vec<String>> = HashMap::new();
 
@@ -122,10 +119,7 @@ pub fn find_emoji_by_name(
 }
 
 pub fn load_all_emojis() -> Result<EmojisListJsonRoot, Box<dyn std::error::Error>> {
-    let assets_base_path = get_assets_base_path()?;
-    let json_path = assets_base_path.join("list.min.json");
-    let raw = fs::read_to_string(&json_path).map_err(|e| Box::new(e))?;
-
-    let root: EmojisListJsonRoot = serde_json::from_str(&raw).map_err(|e| Box::new(e))?;
+    let raw = get_embedded_asset_str("list.min.json")?;
+    let root: EmojisListJsonRoot = serde_json::from_str(raw)?;
     Ok(root)
 }

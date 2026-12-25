@@ -1,6 +1,7 @@
 use std::{fs, path::Path};
-use crate::utils::{get_assets_base_path, get_base_path, get_config_dir};
-use crate::utils::fs_ops::{backup_dir, copy_default_file};
+use crate::utils::get_config_dir;
+use crate::utils::fs_ops::{backup_dir};
+use crate::utils::embedded_assets::{get_embedded_asset_str, get_embedded_config_str};
 
 pub fn reset_config() -> Result<(), Box<dyn std::error::Error>> {
     let config_dir_path = get_config_dir()?;
@@ -19,11 +20,8 @@ pub fn reset_config() -> Result<(), Box<dyn std::error::Error>> {
     reset_hypremoji_rule_for_hyprland(&config_dir_path)?;
     println!("Reset Hyprland rule to default.");
 
-    copy_default_file(
-        &get_base_path()?.join("config.json"),
-        &config_dir_path.join("config.json"),
-        "app config",
-    )?;
+    let config_json = get_embedded_config_str("config.json")?;
+    fs::write(config_dir_path.join("config.json"), config_json)?;
     println!("Reset app config to default.");
 
     println!("Hypremoji configuration has been reset to default.");
@@ -35,27 +33,19 @@ pub fn reset_config() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub fn reset_css(config_dir_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let default_css_path = get_assets_base_path()?.join("style.css");
-    let css_path = config_dir_path.join("style.css");
-    copy_default_file(&default_css_path, &css_path, "style file")
+    let css_content = get_embedded_asset_str("style.css")?;
+    fs::write(config_dir_path.join("style.css"), css_content)?;
+    Ok(())
 }
 
 pub fn reset_hypremoji_rule_for_hyprland(
     config_dir_path: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let base = get_base_path()?;
+    let conf_content = get_embedded_config_str("hypremoji.conf")?;
+    fs::write(config_dir_path.join("hypremoji.conf"), conf_content)?;
 
-    copy_default_file(
-        &base.join("hypremoji.conf"),
-        &config_dir_path.join("hypremoji.conf"),
-        "Hyprland rule (.conf)",
-    )?;
-
-    copy_default_file(
-        &base.join("hypremoji.lua"),
-        &config_dir_path.join("hypremoji.lua"),
-        "Hyprland rule (.lua)",
-    )?;
+    let lua_content = get_embedded_config_str("hypremoji.lua")?;
+    fs::write(config_dir_path.join("hypremoji.lua"), lua_content)?;
 
     Ok(())
 }
