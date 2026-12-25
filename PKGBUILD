@@ -1,10 +1,10 @@
-# Maintainer: Musagy <diegomusagy@gmail.com>
+# Maintainer: ephemeral8997 <mazen001.ahmed001@gmail.com>
 pkgname=hypremoji
-pkgver=1.3.1
+pkgver=1.3.2
 pkgrel=1
 pkgdesc="A modern emoji picker for Hyprland, written in Rust + GTK4"
 arch=('x86_64')
-url="https://github.com/Musagy/hypremoji"
+url="https://github.com/ephemeral8997/hypremoji"
 license=('ISC')
 depends=(
   'gtk4'
