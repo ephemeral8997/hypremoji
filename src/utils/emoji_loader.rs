@@ -1,11 +1,11 @@
-use std::{collections::HashMap, fs};
+use std::collections::HashMap;
 
 use serde::Deserialize;
 
 use crate::category::Category;
 use indexmap::IndexMap;
 
-use super::{get_assets_base_path, load_recents};
+use super::{embedded_assets::get_embedded_asset_str, load_recents};
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct EmojiDetail {
@@ -34,11 +34,8 @@ pub struct EmojisListJsonRoot {
 
 pub fn load_emoji_for_category(
 ) -> Result<(HashMap<Category, Vec<String>>, Category), Box<dyn std::error::Error>> {
-    let assets_base_path = get_assets_base_path()?;
-    let json_path = assets_base_path.join("categories.min.json");
-    let raw = fs::read_to_string(&json_path).map_err(|e| Box::new(e))?;
-
-    let root: EmojisByCategoryJsonRoot = serde_json::from_str(&raw).map_err(|e| Box::new(e))?;
+    let raw = get_embedded_asset_str("categories.min.json")?;
+    let root: EmojisByCategoryJsonRoot = serde_json::from_str(raw)?;
 
     let mut categorized_emojis: HashMap<Category, Vec<String>> = HashMap::new();
 
@@ -312,7 +309,7 @@ pub fn find_emoji_by_name(
     scored.sort_by(|a, b| {
         b.score
             .cmp(&a.score)
-            .then(b.matched_tokens.cmp(&a.matched_tokens))
+            .then(b.matched_tokens.cmp(&b.matched_tokens))
             .then(a.index.cmp(&b.index))
     });
 
@@ -321,21 +318,18 @@ pub fn find_emoji_by_name(
 }
 
 pub fn load_all_emojis() -> Result<EmojisListJsonRoot, Box<dyn std::error::Error>> {
-    let assets_base_path = get_assets_base_path()?;
-    let json_path = assets_base_path.join("list.min.json");
-    let raw = fs::read_to_string(&json_path).map_err(|e| Box::new(e))?;
-
+    let raw = get_embedded_asset_str("list.min.json")?;
     // Keywords are stored per-emoji in list.min.json (see
     // tools/generate_emoji_data.py). Files without keywords deserialize
     // with empty lists and search falls back to name matching.
-    let root: EmojisListJsonRoot = serde_json::from_str(&raw).map_err(|e| Box::new(e))?;
+    let root: EmojisListJsonRoot = serde_json::from_str(raw)?;
     Ok(root)
 }
 
 #[cfg(test)]
 mod search_tests {
     use super::*;
-    use std::path::PathBuf;
+    use std::{fs, path::PathBuf};
 
     fn load_root_with_keywords() -> EmojisListJsonRoot {
         let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");

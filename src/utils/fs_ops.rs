@@ -43,35 +43,6 @@ pub fn backup_dir(dir: &Path) -> Result<PathBuf, Box<dyn Error>> {
     Ok(backup_path)
 }
 
-/// Copies a default/template asset into place, with a consistent
-/// "not found" / "copy failed" error message. Used by `reset` to
-/// restore CSS, hypremoji.conf/.lua, and config.json.
-pub fn copy_default_file(
-    default_path: &Path,
-    target_path: &Path,
-    label: &str,
-) -> Result<(), Box<dyn Error>> {
-    if !default_path.exists() {
-        return Err(Box::from(format!(
-            "FILE NOT FOUND: default {} not found at '{}'",
-            label,
-            default_path.display()
-        )));
-    }
-
-    fs::copy(default_path, target_path).map_err(|e| {
-        format!(
-            "Failed to copy default {} from '{}' to '{}': {}",
-            label,
-            default_path.display(),
-            target_path.display(),
-            e
-        )
-    })?;
-
-    Ok(())
-}
-
 /// Appends `snippet` to `path` unless it already contains `marker`.
 /// Backs up `path` first if it's going to write. Returns:
 /// - `Ok(Some(backup_path))` if it wrote (and where the backup landed)

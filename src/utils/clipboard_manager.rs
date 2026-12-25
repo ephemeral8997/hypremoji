@@ -1,9 +1,17 @@
-use std::{cell::RefCell, fs::{File, OpenOptions}, process::{Command, Stdio}, rc::Rc, thread, time::Duration};
-use std::os::unix::fs::OpenOptionsExt;
+use std::{
+    cell::RefCell,
+    fs::File,
+    process::{Command, Stdio},
+    rc::Rc,
+    thread,
+    time::Duration,
+};
 
-use chrono::Utc;
+use tempfile::NamedTempFile;
 
-use crate::{config::{app_config::AppConfig}, utils::get_last_client};
+use crate::{config::app_config::AppConfig, utils::get_last_client};
+
+const PASTE_RESTORE_DELAY: Duration = Duration::from_millis(250);
 
 #[derive(Clone)]
 pub struct ClipboardManager {
@@ -16,9 +24,15 @@ pub struct ClipboardManager {
 impl ClipboardManager {
     pub fn send_emoji_to_focused_window(&self) {
         if let Some(emoji) = self.chosen_emoji.borrow().as_ref() {
-            send_emoji(emoji, &self.focused_window_id, &self.focused_window_class, &self.app_config);
+            send_emoji(
+                emoji,
+                &self.focused_window_id,
+                &self.focused_window_class,
+                &self.app_config,
+            );
         }
     }
+
     pub fn set_chosen_emoji(&self, emoji: String) {
         *self.chosen_emoji.borrow_mut() = Some(emoji);
     }
@@ -26,7 +40,7 @@ impl ClipboardManager {
 
 #[derive(Debug)]
 struct OriginalClipboardContent {
-    content: Option<String>,
+    temp_file: Option<NamedTempFile>,
     mime_type: String,
 }
 
@@ -45,137 +59,170 @@ pub fn get_clipboard_manager(config: &AppConfig) -> ClipboardManager {
 fn send_emoji(emoji: &str, window_id: &str, window_class: &str, config: &AppConfig) {
     // 1. Try to save the original clipboard content
     let original_clipboard_content = save_original_clipboard_content();
-    
-    // 2. Set the emoji to the clipboard
+
+    // 2. Set the emoji to the clipboard.
+    // wl-copy forks a background clipboard owner; redirect stdio to null so
+    // inherited pipes cannot keep hypremoji or a parent caller alive.
     let emoji_status = Command::new("wl-copy")
         .arg("--type")
         .arg("text/plain")
         .arg("--")
         .arg(emoji)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status();
 
     if let Err(e) = emoji_status {
         eprintln!("Failed to copy emoji to clipboard: {}", e);
+        return;
     }
-    println!("Copying emoji to window: {} class: {}", window_id, window_class);
-    
+
+    println!(
+        "Copying emoji to window: {} class: {}",
+        window_id, window_class
+    );
+
     // 3. Insert the emoji into the previously focused window
-    let command_str = if config.needs_shift_for_paste(window_class) {
-        format!(
-            "hyprctl dispatch 'hl.dsp.send_shortcut({{ mods = \"CTRL SHIFT\", key = \"V\", window = \"address:{}\"}})'",
-            window_id
-        )
+    let mods = if config.needs_shift_for_paste(window_class) {
+        "CTRL SHIFT"
     } else {
-        format!(
-            "hyprctl dispatch 'hl.dsp.send_shortcut({{ mods = \"CTRL\", key = \"V\", window = \"address:{}\"}})'",
-            window_id
-        )
+        "CTRL"
     };
 
-    Command::new("sh")
-        .arg("-c")
-        .arg(&command_str)
+    let lua_dispatch = format!(
+        "hl.dsp.send_shortcut({{ mods = \"{}\", key = \"V\", window = \"address:{}\"}})",
+        mods, window_id
+    );
+
+    match Command::new("hyprctl")
+        .arg("dispatch")
+        .arg(&lua_dispatch)
         .output()
-        .expect("Failed hyprctl command");
+    {
+        Ok(output) if !output.status.success() => {
+            eprintln!(
+                "hyprctl dispatch failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        Err(e) => {
+            eprintln!("Failed to execute hyprctl command: {}", e);
+        }
+        Ok(_) => {}
+    }
 
-    // 4. Wait briefly to ensure Hyprland pastes correctly
-    thread::sleep(Duration::from_millis(100));
-
-    // 5. Restore the original clipboard content
-    if original_clipboard_content.content.is_some() {
+    // 4. Wait briefly to ensure the target window processes Ctrl+V before restoring
+    if original_clipboard_content.temp_file.is_some() {
+        thread::sleep(PASTE_RESTORE_DELAY);
         set_element_to_clipboard(original_clipboard_content);
     }
 }
 
 fn save_original_clipboard_content() -> OriginalClipboardContent {
-    let types_output = Command::new("wl-paste")
-        .arg("--list-types")
-        .output()
-        .expect("Failed to list clipboard types");
+    let types_output = match Command::new("wl-paste").arg("--list-types").output() {
+        Ok(output) => output,
+        Err(e) => {
+            eprintln!("Failed to list clipboard types: {}", e);
+            return OriginalClipboardContent {
+                temp_file: None,
+                mime_type: "empty".to_string(),
+            };
+        }
+    };
 
     let stdout = String::from_utf8_lossy(&types_output.stdout);
 
-    
     if stdout.contains("Nothing is copied") || stdout.trim().is_empty() {
         return OriginalClipboardContent {
-            content: None,
+            temp_file: None,
             mime_type: "empty".to_string(),
         };
     }
 
-    let mime_type = if stdout.contains("image/png") {
-        "image/png"
+    let (suffix, mime_type) = if stdout.contains("image/png") {
+        (".png", "image/png")
     } else {
-        "text/plain"
+        (".txt", "text/plain")
     };
 
-    let mut content: Option<String> = None;
-    let timestamp = Utc::now().timestamp();
-    let path = format!("/tmp/hypremoji_{}.", timestamp);
-
-    let (extension, mime_flag) = match mime_type {
-        "image/png" => ("png", "image/png"),
-        "text/plain" => ("txt", "text/plain"),
-        _ => {
-            eprintln!("Unsupported mime type: {}", mime_type);
+    let temp_file = match tempfile::Builder::new()
+        .prefix("hypremoji_")
+        .suffix(suffix)
+        .tempfile()
+    {
+        Ok(file) => file,
+        Err(e) => {
+            eprintln!("Failed to create temp file: {}", e);
             return OriginalClipboardContent {
-                content: None,
+                temp_file: None,
                 mime_type: mime_type.to_string(),
             };
         }
     };
 
-    let full_path = format!("{}{}", path, extension);
+    let output_handle = match temp_file.reopen() {
+        Ok(handle) => handle,
+        Err(e) => {
+            eprintln!("Failed to reopen temp file for writing: {}", e);
+            return OriginalClipboardContent {
+                temp_file: None,
+                mime_type: mime_type.to_string(),
+            };
+        }
+    };
 
-    if let Err(e) = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .mode(0o600)
-        .open(&full_path)
-    {
-        eprintln!("Failed to create temp file: {}", e);
-        return OriginalClipboardContent {
-            content: None,
-            mime_type: mime_type.to_string(),
-        };
-    }
+    let output = Command::new("wl-paste")
+        .args(["--type", mime_type])
+        .stdout(Stdio::from(output_handle))
+        .stderr(Stdio::null())
+        .status();
 
-    let command_str = format!("wl-paste --type {} > {}", mime_flag, full_path);
-    let output = Command::new("sh")
-        .arg("-c")
-        .arg(&command_str)
-        .output()
-        .expect(&format!("Failed to execute wl-paste for {}", mime_flag));
-
-    if output.status.success() {
-        content = Some(full_path);
-    }
+    let saved_file = match output {
+        Ok(status) if status.success() => Some(temp_file),
+        Ok(_) => None,
+        Err(e) => {
+            eprintln!("Failed to execute wl-paste for {}: {}", mime_type, e);
+            None
+        }
+    };
 
     OriginalClipboardContent {
-        content: content,
+        temp_file: saved_file,
         mime_type: mime_type.to_string(),
     }
 }
 
 fn set_element_to_clipboard(occ: OriginalClipboardContent) {
-    let path = occ.content.unwrap_or_default();
-    let input = File::open(&path).expect("Failed to open clipboard content");
+    let Some(temp_file) = occ.temp_file else {
+        return;
+    };
+
+    let input = match File::open(temp_file.path()) {
+        Ok(file) => file,
+        Err(e) => {
+            eprintln!("Failed to open clipboard backup file: {}", e);
+            return;
+        }
+    };
+
     let mut command = Command::new("wl-copy");
     if occ.mime_type == "text/plain" {
         command.args(["--type", "text/plain"]);
+    } else if occ.mime_type == "image/png" {
+        command.args(["--type", "image/png"]);
     }
 
-    // wl-copy forks a clipboard owner. Capturing its output would wait for
-    // that background process to close the pipes, keeping hypremoji alive.
-    command
+    // wl-copy forks a clipboard owner. Redirect stdio to null so it never
+    // holds pipes open and keeps hypremoji alive.
+    if let Err(e) = command
         .stdin(input)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .expect("Failed to load content to clipboard");
-
-    // Cleanup the temporary file
-    if !path.is_empty() {
-        let _ = std::fs::remove_file(&path);
+    {
+        eprintln!("Failed to restore content to clipboard: {}", e);
     }
+
+    // temp_file is dropped here and automatically removed by RAII.
 }
