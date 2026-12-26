@@ -67,11 +67,13 @@ pub fn create_category_nav(
             for i in 0..category_nav_clone_for_button.observe_children().n_items() {
                 if let Some(child_obj) = category_nav_clone_for_button.observe_children().item(i) {
                     if let Ok(button) = child_obj.downcast::<Button>() {
-                        if button.label().unwrap().as_str() == current_cat_clone.icon() {
-                            button.add_css_class("active");
-                            toggle_nav_class_clone_for_button(true);
-                        } else {
-                            button.remove_css_class("active");
+                        if let Some(label) = button.label() {
+                            if label.as_str() == current_cat_clone.icon() {
+                                button.add_css_class("active");
+                                toggle_nav_class_clone_for_button(true);
+                            } else {
+                                button.remove_css_class("active");
+                            }
                         }
                     }
                 }
