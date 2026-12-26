@@ -1,6 +1,6 @@
 # Maintainer: ephemeral8997 <mazen001.ahmed001@gmail.com>
 pkgname=hypremoji
-pkgver=1.3.2
+pkgver=1.3.3
 pkgrel=1
 pkgdesc="A modern emoji picker for Hyprland, written in Rust + GTK4"
 arch=('x86_64')
